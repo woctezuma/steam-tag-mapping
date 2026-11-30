@@ -33,6 +33,14 @@ To create the mapping by analyzing the joint occurences of tags for each game, r
 python map_tags.py
 ```
 
+The resulting map is saved to `steam_tag_map.png`. Options are available to tune the run, e.g.:
+
+```bash
+python map_tags.py --word rogue --no-trimming --output map.png
+```
+
+Run `python map_tags.py --help` for the full list of options.
+
 ## Results
 
 Results are shown [on the Wiki](https://github.com/woctezuma/steam-tag-mapping/wiki).
