@@ -1,0 +1,8 @@
+__pycache__/
+.pytest_cache/
+.coverage
+coverage.xml
+tags_adjacency_matrix_*.txt
+tags_counter_*.txt
+tag_joint_game_matrix_*.txt
+*.png

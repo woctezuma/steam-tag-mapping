@@ -1,5 +1,8 @@
 # Objective: create a map of Steam tags
 
+import argparse
+import hashlib
+
 import matplotlib
 
 matplotlib.use('Agg')
@@ -40,10 +43,16 @@ def filter_chosen_tags(chosen_tags_set, tags):
     return chosen_tags_set
 
 
+def get_tags_cache_key(tags):
+    # Key the cached files on the tag list, so that a stale cache is not reused when the tag set changes
+    return hashlib.md5(','.join(tags).encode('utf-8')).hexdigest()[:8]
+
+
 def get_adjacency_matrix(data, tags):
     # Create an adjacency matrix (symmetric with zeros on the diagonal)
-    tags_adjacency_matrix_filename = 'tags_adjacency_matrix.txt'
-    tags_counter_filename = 'tags_counter.txt'
+    cache_key = get_tags_cache_key(tags)
+    tags_adjacency_matrix_filename = f'tags_adjacency_matrix_{cache_key}.txt'
+    tags_counter_filename = f'tags_counter_{cache_key}.txt'
 
     try:
         # Load the matrix from a text file
@@ -99,7 +108,7 @@ def get_adjacency_matrix(data, tags):
 
 def get_tag_joint_game_matrix(data, tags):
     # Create tag-joint-game matrix (tags in lines, games in columns)
-    tag_joint_game_matrix_filename = 'tag_joint_game_matrix.txt'
+    tag_joint_game_matrix_filename = f'tag_joint_game_matrix_{get_tags_cache_key(tags)}.txt'
 
     try:
         # Load the matrix from a text file
@@ -170,7 +179,14 @@ def compute_tsne_mapping_of_steam_tags(
 
 # Scale and visualize the embedding vectors
 # noinspection PyPep8Naming
-def plot_embedding(X, str_list, chosen_tags_set, title=None, delta_font=0.003):
+def plot_embedding(
+    X,
+    str_list,
+    chosen_tags_set,
+    title=None,
+    delta_font=0.003,
+    output_filename='steam_tag_map.png',
+):
     x_min, x_max = np.min(X, 0), np.max(X, 0)
     # noinspection PyPep8Naming
     X = (X - x_min) / (x_max - x_min)
@@ -229,7 +245,9 @@ def plot_embedding(X, str_list, chosen_tags_set, title=None, delta_font=0.003):
     plt.yticks([])
     if title is not None:
         plt.title(title)
+    plt.savefig(output_filename, dpi=300, bbox_inches='tight')
     plt.show()
+    plt.close()
 
 
 # noinspection PyPep8Naming
@@ -240,6 +258,7 @@ def optimize_display(
     tags_adjacency_matrix,
     tags_counter,
     perform_trimming,
+    output_filename='steam_tag_map.png',
 ):
     # Trim the data based on different counters, for better display
 
@@ -264,31 +283,29 @@ def optimize_display(
 
     # Compute percentiles
 
-    prct = 7
-    while np.percentile(tags_counter, prct) > np.min(
-        [
-            tags_counter[i]
-            for (i, tag) in enumerate(tags_list)
-            if tag in chosen_tags_set
-        ],
-    ):
-        prct -= 1
-    prct -= 1
-    low_q = np.percentile(tags_counter, prct)
-    print(f'Low percentile for {prct}')
+    chosen_counters = [
+        tags_counter[i]
+        for (i, tag) in enumerate(tags_list)
+        if tag in chosen_tags_set
+    ]
 
-    prct = 90
-    while np.percentile(tags_counter, prct) < np.max(
-        [
-            tags_counter[i]
-            for (i, tag) in enumerate(tags_list)
-            if tag in chosen_tags_set
-        ],
-    ):
-        prct += 1
-    prct += 1
-    high_q = np.percentile(tags_counter, prct)
-    print(f'High percentile for {prct}')
+    if chosen_counters:
+        prct = 7
+        while prct > 0 and np.percentile(tags_counter, prct) > np.min(chosen_counters):
+            prct -= 1
+        prct = max(prct - 1, 0)
+        low_q = np.percentile(tags_counter, prct)
+        print(f'Low percentile for {prct}')
+
+        prct = 90
+        while prct < 100 and np.percentile(tags_counter, prct) < np.max(chosen_counters):
+            prct += 1
+        prct = min(prct + 1, 100)
+        high_q = np.percentile(tags_counter, prct)
+        print(f'High percentile for {prct}')
+    else:
+        low_q = np.min(tags_counter)
+        high_q = np.max(tags_counter)
 
     common_tags = [v[0] for v in tags_statistics if bool(v[1] <= low_q)]
     rare_tags = [v[0] for v in tags_statistics if bool(v[1] >= high_q)]
@@ -317,7 +334,13 @@ def optimize_display(
 
     # Display
     my_title = 'Map of Steam tags'
-    plot_embedding(X_trimmed, tags_list_trimmed, chosen_tags_set, my_title)
+    plot_embedding(
+        X_trimmed,
+        tags_list_trimmed,
+        chosen_tags_set,
+        my_title,
+        output_filename=output_filename,
+    )
 
     return
 
@@ -356,12 +379,43 @@ def generate_steam_spy_data_with_tags(tags_dict):
     return data, tags
 
 
-def main():
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description='Create a map of Steam tags based on their joint occurrences across games.',
+    )
+    parser.add_argument(
+        '--word',
+        type=str,
+        default=None,
+        help='Print the tags containing this word (e.g. --word rogue). Skipped if omitted.',
+    )
+    parser.add_argument(
+        '--use-similarity-matrix',
+        action='store_true',
+        help='Feed the pairwise tag similarity matrix to t-SNE, instead of the tag-game matrix.',
+    )
+    parser.add_argument(
+        '--no-trimming',
+        action='store_true',
+        help='Display all tags, without trimming out the most common and most rare ones.',
+    )
+    parser.add_argument(
+        '--output',
+        type=str,
+        default='steam_tag_map.png',
+        help='Filename of the saved map (default: steam_tag_map.png).',
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+
     # Whether to map tags based on the input data directly, or based on an intermediate step with a similarity matrix
-    use_data_directly_as_input = True
+    use_data_directly_as_input = not args.use_similarity_matrix
 
     # Boolean to decide whether to trim out the most common and most rare tags when displaying the map
-    perform_trimming = True
+    perform_trimming = not args.no_trimming
 
     # SteamSpy API does not provide tags by default.
     _, tags_dict = steamtags.load()
@@ -369,8 +423,8 @@ def main():
     # Create a structure similar to SteamSpy's data, which includes tags
     data, tags = generate_steam_spy_data_with_tags(tags_dict)
 
-    word_to_search = 'rogue'
-    display_tags_containing_specific_word(tags, word_to_search)
+    if args.word is not None:
+        display_tags_containing_specific_word(tags, args.word)
 
     # Define a list of tags to display in bold
     chosen_tags_set = {
@@ -412,6 +466,7 @@ def main():
         tags_adjacency_matrix,
         tags_counter,
         perform_trimming,
+        output_filename=args.output,
     )
 
     return True
