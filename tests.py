@@ -159,12 +159,32 @@ class TestMapTagsMethods(unittest.TestCase):
         )
         self.assertTrue(os.path.exists('map_full.png'))
 
+    def test_clean_cache(self):
+        for filename in (
+            'tags_adjacency_matrix_ab12cd34.txt',
+            'tags_counter_ab12cd34.txt',
+            'tag_joint_game_matrix_ab12cd34.txt',
+        ):
+            with open(filename, 'w') as f:
+                f.write('1')
+        with open('unrelated.txt', 'w') as f:
+            f.write('1')
+
+        removed = map_tags.clean_cache()
+
+        self.assertEqual(removed, 3)
+        self.assertFalse(glob.glob('tags_adjacency_matrix_*.txt'))
+        self.assertFalse(glob.glob('tags_counter_*.txt'))
+        self.assertFalse(glob.glob('tag_joint_game_matrix_*.txt'))
+        self.assertTrue(os.path.exists('unrelated.txt'))
+
     def test_parse_args_defaults(self):
         args = map_tags.parse_args([])
         self.assertIsNone(args.word)
         self.assertFalse(args.use_similarity_matrix)
         self.assertFalse(args.no_trimming)
         self.assertEqual(args.output, 'steam_tag_map.png')
+        self.assertFalse(args.clean_cache)
 
     def test_parse_args_custom(self):
         args = map_tags.parse_args(
@@ -175,12 +195,14 @@ class TestMapTagsMethods(unittest.TestCase):
                 '--no-trimming',
                 '--output',
                 'map.png',
+                '--clean-cache',
             ],
         )
         self.assertEqual(args.word, 'rogue')
         self.assertTrue(args.use_similarity_matrix)
         self.assertTrue(args.no_trimming)
         self.assertEqual(args.output, 'map.png')
+        self.assertTrue(args.clean_cache)
 
 
 if __name__ == '__main__':
