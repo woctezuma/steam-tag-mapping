@@ -1,7 +1,9 @@
 # Objective: create a map of Steam tags
 
 import argparse
+import glob
 import hashlib
+import os
 
 import matplotlib
 
@@ -41,6 +43,23 @@ def filter_chosen_tags(chosen_tags_set, tags):
     chosen_tags_set = chosen_tags_set.intersection(tags)
 
     return chosen_tags_set
+
+
+def clean_cache():
+    # Remove cached matrix files, e.g. stale ones left behind when the tag set changes
+    cache_filenames = []
+    for pattern in (
+        'tags_adjacency_matrix_*.txt',
+        'tags_counter_*.txt',
+        'tag_joint_game_matrix_*.txt',
+    ):
+        cache_filenames.extend(glob.glob(pattern))
+
+    for filename in cache_filenames:
+        os.remove(filename)
+        print(f'Removed {filename}')
+
+    return len(cache_filenames)
 
 
 def get_tags_cache_key(tags):
@@ -307,8 +326,8 @@ def optimize_display(
         low_q = np.min(tags_counter)
         high_q = np.max(tags_counter)
 
-    common_tags = [v[0] for v in tags_statistics if bool(v[1] <= low_q)]
-    rare_tags = [v[0] for v in tags_statistics if bool(v[1] >= high_q)]
+    rare_tags = [v[0] for v in tags_statistics if bool(v[1] <= low_q)]
+    common_tags = [v[0] for v in tags_statistics if bool(v[1] >= high_q)]
     is_tag_good = [
         not ((tag in common_tags) or (tag in rare_tags)) for tag in tags_list
     ]
@@ -364,17 +383,12 @@ def generate_steam_spy_data_with_tags(tags_dict):
     num_tags = len(tags)
     print(f'#tags = {num_tags}')
 
-    data = {}
+    data = {app_id: [] for app_id in app_ids}
 
-    for app_id in app_ids:
-        current_tags = [
-            tag_index
-            for (tag_index, tag_str) in enumerate(tags)
-            if app_id in tags_dict[tag_str]
-        ]
-        # NB: tag_index is stored instead of tag_str, because it speeds up the computations.
-
-        data[app_id] = current_tags
+    for tag_index, tag_str in enumerate(tags):
+        for app_id in tags_dict[tag_str]:
+            # NB: tag_index is stored instead of tag_str, because it speeds up the computations.
+            data[app_id].append(tag_index)
 
     return data, tags
 
@@ -405,11 +419,20 @@ def parse_args(argv=None):
         default='steam_tag_map.png',
         help='Filename of the saved map (default: steam_tag_map.png).',
     )
+    parser.add_argument(
+        '--clean-cache',
+        action='store_true',
+        help='Remove cached matrix files and exit, without computing the map.',
+    )
     return parser.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
+
+    if args.clean_cache:
+        clean_cache()
+        return True
 
     # Whether to map tags based on the input data directly, or based on an intermediate step with a similarity matrix
     use_data_directly_as_input = not args.use_similarity_matrix

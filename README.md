@@ -41,6 +41,12 @@ python map_tags.py --word rogue --no-trimming --output map.png
 
 Run `python map_tags.py --help` for the full list of options.
 
+Intermediate matrices are cached in the current directory, keyed on the tag list. When the Steam tag set changes, stale cache files can be removed with:
+
+```bash
+python map_tags.py --clean-cache
+```
+
 ## Results
 
 Results are shown [on the Wiki](https://github.com/woctezuma/steam-tag-mapping/wiki).
